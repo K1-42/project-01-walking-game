@@ -1076,7 +1076,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::WalkingGameController
   progressSlider: {fileID: 1724528978}
   stepText: {fileID: 1170868265}
-  steps: 5000
+  steps: 0
   roadDistanceKm: 10
   roadPoints:
   - name: "\u6545\u90F7\u306E\u6751"
