@@ -3,18 +3,8 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     
-    <uses-permission android:name="android.permission.health.READ_STEPS" />
-    
-    <queries>
-        <package android:name="com.google.android.apps.healthdata" />
-    </queries>
-    
     <application>
         <!--Used when Application Entry is set to Activity, otherwise remove this activity block-->
-
-        <!-- Health Connectの歩数読み取り権限を要求する専用画面 -->
-        <activity android:name="com.walkinggame.bridge.HealthConnectPermissionActivity"
-                  android:exported="false" />
 
         <activity android:name="com.unity3d.player.UnityPlayerActivity"
                   android:theme="@style/UnityThemeSelector">

@@ -5,7 +5,13 @@ apply from: '../shared/common.gradle'
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
+
+    // Kotlin標準ライブラリ
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.2.10"
+
+    // Health Connect連携
     implementation "androidx.health.connect:connect-client:1.1.0"
+
     // 権限要求画面のComponentActivityで使用
     implementation "androidx.activity:activity:1.9.3"
 **DEPS**}

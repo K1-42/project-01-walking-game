@@ -34,7 +34,17 @@ public class AndroidBridgeTest : MonoBehaviour
         if (status == 3)
         {
             Debug.Log("[HC] Checking permission");
-            bridge.CallStatic("checkStepPermission", activity);
+            // 権限確認のコールバックを作成
+            var callback = new HealthConnectCallback(
+                OnStepPermissionChecked,
+                OnPermissionError
+            );
+
+            bridge.CallStatic(
+                "checkStepPermission",
+                activity,
+                callback
+            );
         }
         else
         {
@@ -75,28 +85,27 @@ public class AndroidBridgeTest : MonoBehaviour
         Debug.Log("[HC] Requesting permission");
 
         // 現在動いているAndroidのActivityを取得
+        using AndroidJavaClass bridge =
+            new AndroidJavaClass("com.walkinggame.bridge.HealthConnectBridge");
+
         using AndroidJavaClass unityPlayer =
             new AndroidJavaClass("com.unity3d.player.UnityPlayer");
 
-        // Android側のActivityを取得
         using AndroidJavaObject activity =
             unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
 
-        //--- Health Connectの歩数読み取り権限を要求する画面を起動
-        using AndroidJavaClass permissionActivity =
-            new AndroidJavaClass(
-                "com.walkinggame.bridge.HealthConnectPermissionActivity"
-            );
+        // 権限要求のコールバックを作成
+        var callback = new HealthConnectCallback(
+            OnStepPermissionChecked,
+            OnPermissionError
+        );
 
-        using AndroidJavaObject intent =
-            new AndroidJavaObject(
-                "android.content.Intent",
-                activity,
-                permissionActivity
-            );
-
-        // 権限許可画面を起動
-        activity.Call("startActivity", intent);
+        // 共通ライブラリ経由で権限を要求する
+        bridge.CallStatic(
+            "requestStepPermission",
+            activity,
+            callback
+        );
 #endif
     }
 
@@ -115,10 +124,26 @@ public class AndroidBridgeTest : MonoBehaviour
         using AndroidJavaObject activity =
             unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
 
-        bridge.CallStatic("getTodaySteps", activity);
+
+        // 歩数取得のコールバックを作成
+        var callback = new HealthConnectCallback(
+            OnStepsReceived,
+            OnStepsError
+        );
+
+        bridge.CallStatic(
+            "getTodaySteps",
+            activity,
+            callback
+        );
 #endif
     }
 
+    // 権限確認・要求時のエラーを受け取る
+    public void OnPermissionError(string error)
+    {
+        Debug.LogError($"[HC] Permission error: {error}");
+    }
     // Kotlinから今日の歩数を受け取る
     public void OnStepsReceived(string result)
     {
