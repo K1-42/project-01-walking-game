@@ -2,6 +2,9 @@ using UnityEngine;
 
 public class AndroidBridgeTest : MonoBehaviour
 {
+    [SerializeField]
+    private WalkingGameController walkingGameController;
+
     // 権限要求画面から戻ってきたかを判別する
     private bool waitingForPermissionResult = false;
 
@@ -52,6 +55,9 @@ public class AndroidBridgeTest : MonoBehaviour
         }
 #else
         Debug.Log("[HC] Editor mode: Android連携は実行しない");
+
+        // Unity Editorではダミー歩数を使用する
+        OnStepsReceived("5000");
 #endif
     }
 
@@ -148,6 +154,16 @@ public class AndroidBridgeTest : MonoBehaviour
     public void OnStepsReceived(string result)
     {
         Debug.Log($"[HC] Steps received: {result}");
+
+        // 取得した歩数を数値に変換する
+        if (int.TryParse(result, out int steps))
+        {
+            walkingGameController.SetSteps(steps);
+        }
+        else
+        {
+            Debug.LogError($"[HC] Invalid steps: {result}");
+        }
     }
 
     // Kotlinで歩数取得に失敗した場合のエラーを受け取る

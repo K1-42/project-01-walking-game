@@ -33,24 +33,50 @@ public class WalkingGameController : MonoBehaviour
     [SerializeField]
     private TMP_Text journeyLogText;
 
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
+    /**
+     * Start is called once before the first execution of Update after the MonoBehaviour is created
+     */
     void Start()
+    {
+        RefreshDisplay();
+    }
+
+    /**
+     * 外部から歩数を設定する
+     */
+    public void SetSteps(int steps)
+    {
+        this.steps = Mathf.Max(steps, 0);
+
+        RefreshDisplay();
+    }
+
+    /**
+     * 現在の歩数をもとにゲーム画面を更新する
+     */
+    private void RefreshDisplay()
     {
         float distanceKm = CalculateDistanceKm();
 
         float traveledKm = Mathf.Min(distanceKm, roadDistanceKm);
-        
+
         float remainingKm = Mathf.Max(roadDistanceKm - traveledKm, 0);
 
         UpdateProgressBar(traveledKm);
         UpdateDisplay(distanceKm, traveledKm, remainingKm);
     }
 
+    /**
+     * ゲーム部分：歩数から距離の計算
+     */
     private float CalculateDistanceKm()
     {
         return steps * 0.0007f;
     }
 
+    /**
+     * ゲーム部分：スライドバーの表示更新
+     */
     private void UpdateProgressBar(float traveledKm)
     {
         progressSlider.minValue = 0;
@@ -58,6 +84,9 @@ public class WalkingGameController : MonoBehaviour
         progressSlider.value = traveledKm;
     }
 
+    /**
+     * ゲーム部分：距離の数字更新
+     */
     private void UpdateDisplay(
     float distanceKm,
     float traveledKm,

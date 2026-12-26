@@ -184,6 +184,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ca7f67a00d6f5424b911f666fe55b3fe, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::AndroidBridgeTest
+  walkingGameController: {fileID: 1865469888}
 --- !u!4 &63695149
 Transform:
   m_ObjectHideFlags: 0
