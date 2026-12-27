@@ -1,6 +1,6 @@
 using UnityEngine;
 
-public class AndroidBridgeTest : MonoBehaviour
+public class HealthConnectController : MonoBehaviour
 {
     [SerializeField]
     private WalkingGameController walkingGameController;
