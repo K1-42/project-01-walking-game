@@ -382,3 +382,102 @@ Prototype 00を実際に完成させる。
 技術の評価は、比較表だけで終わらせない。
 
 **実際に作り、実際に自分のスマートフォンで歩いてから判断する。**
+
+---
+
+## 14. 採用技術の実装結果（2026/12/28）
+
+上記は初期選定時の方針・構想。以下は現時点の実装構成であり、上記のインターフェース案（IStepProvider等）を実装済みとみなさない。
+
+| 項目 | 現在の構成 |
+| --- | --- |
+| Unity | Unity 6.5 / C# / Android |
+| Android最低対応 | API 31（Android 12） |
+| Java | 17 |
+| Android検証環境 | Android Studio / Kotlin / Jetpack Compose |
+| 検証アプリ | MyApp14 |
+| ライブラリモジュール | healthconnectbridge |
+| namespace | com.walkinggame.bridge |
+| ライブラリcompileSdk | 36 |
+| Health Connect Client | 1.1.0 |
+| 実機 | Motorola moto e32(s) / Android 12 |
+| 永続化 | ローカルJSON、最新＋バックアップ2世代 |
+
+### 14.1 リポジトリと責務
+
+- [ゲーム本体](https://github.com/K1-42/project-01-walking-game)：Unity / C#。
+- [Android検証・ライブラリ](https://github.com/K1-42/project-01-walking-game-lab)：KotlinでHealth Connectとの接続を実装し、AARとして提供する。
+
+```text
+Unity / C#
+  HealthConnectController
+    │ Android呼び出し
+    ▼
+healthconnectbridge-release.aar / Kotlin
+    │ 歩数取得要求
+    ▼
+Health Connect
+    │ コールバックで結果を返す
+    ▼
+HealthConnectCallback → Unityメインスレッド → 日別同期・保存・画面更新
+```
+
+### 14.2 Unity側の主要ファイル
+
+Assets/Scripts/ 配下。
+
+| ファイル | 責務 |
+| --- | --- |
+| WalkingGameController.cs | 距離計算・旅の進捗表示。SetSteps(long steps)で累積歩数を反映 |
+| HealthConnectController.cs | 権限確認・7日分の非同期同期・保存・画面反映 |
+| HealthConnectCallback.cs | AndroidJavaProxyとSynchronizationContextでコールバックをメインスレッドへ戻す |
+| SaveData.cs | SaveData・DailyStepDataの定義 |
+| SaveDataManager.cs | JSON保存・読み込み・3世代管理・復旧 |
+| DailyStepSynchronizer.cs | 日別差分計算と保持期間内への整理。Health Connectやファイル操作に依存しない |
+
+### 14.3 ビルドと実機確認
+
+Android側のAAR生成（検証リポジトリのルートで実行）：
+
+```powershell
+.\gradlew.bat :healthconnectbridge:assembleRelease
+```
+
+生成先：`healthconnectbridge/build/outputs/aar/healthconnectbridge-release.aar`  
+Unityへの配置先：`Assets/Plugins/Android/healthconnectbridge-release.aar`
+
+UnityのmainTemplate.gradleの依存関係（現行構成）：
+
+- org.jetbrains.kotlin:kotlin-stdlib:2.2.10
+- androidx.health.connect:connect-client:1.1.0
+- androidx.activity:activity:1.9.3
+
+UnityではBuildのみを行い、生成APKをADBでインストールする方針。
+
+```powershell
+adb devices
+adb install -r "APKファイルのパス"
+adb logcat -c
+adb logcat -s Unity HealthConnectTest AndroidRuntime
+```
+
+パッケージ名：`com.DefaultCompany.WalkingGame`。
+
+ビルドが長時間かかる場合は、プロジェクト内のLogs/Editor.logなどで進捗を確認する。以前IL2CPPのネイティブコンパイルに時間を要した。安易なキャッシュ削除は行わない。
+
+### 14.4 テスト用ファイル
+
+| ファイル | 用途 |
+| --- | --- |
+| Assets/Debug/Scripts/SaveDataTest.cs | 保存・読み込みの検証 |
+| Assets/Debug/Scripts/DailyStepSyncTest.cs | 日別同期ロジックの検証 |
+| Assets/Debug/Scenes/SaveDataTest.unity | 保存検証用シーン |
+| Assets/Debug/Scenes/DailyStepSyncTest.unity | 日別同期検証用シーン |
+
+テスト用ファイル名はsave_test。本番のMainシーンへ検証用GameObjectを置かず、デバッグシーンは本番ビルドに含めない方針。
+
+### 14.5 評価
+
+UnityとKotlinの組み合わせにより技術上の最初の目的を達成した。開発者はAndroid固有処理のAAR化を成功と評価している。ただし、依存関係の解決・非同期処理・実機確認のサイクルには苦労した。ゲーム本体の開発を優先し、必要になるまで技術選定の再検討は行わない。
+
+詳細は[002](002-health-connect.md)、[003](003-unity-integration.md)、[005](005-save-data.md)、[006](006-daily-step-sync.md)を参照。
