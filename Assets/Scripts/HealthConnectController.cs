@@ -1,327 +1,371 @@
-using UnityEngine;
 using System;
-using System.Globalization;
+using UnityEngine;
 
 public class HealthConnectController : MonoBehaviour
 {
     [SerializeField]
     private WalkingGameController walkingGameController;
 
-    // 権限要求画面から戻ってきたかを判別する
-    private bool waitingForPermissionResult = false;
-
-    // セーブデータ
-    private SaveData saveData;
-
-    // 今回の歩数取得終了日時
-    private DateTimeOffset importEndAt;
-
-    // 日時の保存フォーマット
-    private const string DateTimeFormat =
-        "yyyy-MM-ddTHH:mm:ss.fffzzz";
-
-    // 日本時間のオフセット
     private static readonly TimeSpan JapanOffset =
         TimeSpan.FromHours(9);
 
-    // 歩数取得処理中フラグ
+    // 権限要求済みフラグ
+    private bool waitingForPermissionResult = false;
+
+    // 歩数同期中フラグ
     private bool isImporting = false;
+
+    // 保存済みデータ
+    private SaveData saveData;
+
+    // 同期処理中の作業用データ
+    private SaveData workingSaveData;
+
+    // 同期開始時点の日時
+    private DateTimeOffset importEndAt;
+
+    // 現在取得している日付
+    private DateTime importingDate;
+
+    // コールバックの参照を保持
+    private HealthConnectCallback activeCallback;
 
     void Start()
     {
         try
         {
             InitializeSaveData();
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+            CheckAvailability();
+#else
+            Debug.Log("[HC] Editor mode: Android連携は実行しない");
+#endif
         }
         catch (Exception e)
         {
-            Debug.LogError($"[Save] 初期化失敗: {e.Message}");
-            return;
+            Debug.LogError($"[HC] 初期化失敗: {e.Message}");
         }
+    }
 
+    /// <summary>
+    /// セーブデータを読み込む
+    /// </summary>
+    private void InitializeSaveData()
+    {
+        saveData = SaveDataManager.Exists()
+            ? SaveDataManager.Load()
+            : new SaveData();
+
+        Debug.Log($"[Save] 累積歩数: {saveData.totalSteps}");
+
+        walkingGameController.SetSteps(saveData.totalSteps);
+    }
+
+    /// <summary>
+    /// Health Connectの利用可否を確認する
+    /// </summary>
+    private void CheckAvailability()
+    {
 #if UNITY_ANDROID && !UNITY_EDITOR
-        // 疎通試験
-        // string message = bridge.CallStatic<string>("hello");
-        // Debug.Log($"Kotlinからのお返事：{message}");
-
-        // Android起動時にHealth Connectの状態を確認
         using AndroidJavaClass bridge =
-            new AndroidJavaClass("com.walkinggame.bridge.HealthConnectBridge");
+            new AndroidJavaClass(
+                "com.walkinggame.bridge.HealthConnectBridge");
 
-        // Android側のActivityを取得
-        using AndroidJavaClass unityPlayer = 
-            new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+        using AndroidJavaClass unityPlayer =
+            new AndroidJavaClass(
+                "com.unity3d.player.UnityPlayer");
 
         using AndroidJavaObject activity =
-            unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
+            unityPlayer.GetStatic<AndroidJavaObject>(
+                "currentActivity");
 
-        // Health Connectの利用可否を確認
         int status = bridge.CallStatic<int>(
-            "checkAvailability",
-            activity
-        );
+            "checkAvailability", activity);
+
         Debug.Log($"[HC] Availability: {status}");
 
-        // Health Connectが利用可能な場合のみ続行
         if (status == 3)
         {
-            Debug.Log("[HC] Checking permission");
-            // 権限確認のコールバックを作成
-            var callback = new HealthConnectCallback(
+            activeCallback = new HealthConnectCallback(
                 OnStepPermissionChecked,
-                OnPermissionError
-            );
+                OnPermissionError);
 
             bridge.CallStatic(
                 "checkStepPermission",
                 activity,
-                callback
-            );
+                activeCallback);
         }
         else
         {
             Debug.LogWarning("[HC] Health Connect unavailable");
         }
-#else
-        Debug.Log("[HC] Editor mode: Android連携は実行しない");
 #endif
     }
 
-    /**
-     * Kotlinから歩数読み取り権限の確認結果を受け取る
-     */
+    /// <summary>
+    /// 歩数読み取り権限の確認結果
+    /// </summary>
     public void OnStepPermissionChecked(string result)
     {
+        activeCallback = null;
+
         Debug.Log($"[HC] Permission result: {result}");
 
         if (result == "true")
         {
-            // 許可済みなら歩数取得へ
             GetSteps();
         }
         else if (!waitingForPermissionResult)
         {
-            // 初回チェックで未許可なら、一度だけ許可画面を出す
             waitingForPermissionResult = true;
             RequestStepPermission();
         }
         else
         {
-            // 許可画面で拒否された場合は再要求しない
             Debug.LogWarning("[HC] Permission denied");
         }
     }
 
-    /**
-     * Health Connectの権限許可画面を起動する
-     */
+    /// <summary>
+    /// 歩数読み取り権限を要求する
+    /// </summary>
     private void RequestStepPermission()
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
-        Debug.Log("[HC] Requesting permission");
-
-        // 現在動いているAndroidのActivityを取得
-        using AndroidJavaClass bridge =
-            new AndroidJavaClass("com.walkinggame.bridge.HealthConnectBridge");
-
-        using AndroidJavaClass unityPlayer =
-            new AndroidJavaClass("com.unity3d.player.UnityPlayer");
-
-        using AndroidJavaObject activity =
-            unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
-
-        // 権限要求のコールバックを作成
-        var callback = new HealthConnectCallback(
-            OnStepPermissionChecked,
-            OnPermissionError
-        );
-
-        // 共通ライブラリ経由で権限を要求する
-        bridge.CallStatic(
-            "requestStepPermission",
-            activity,
-            callback
-        );
-#endif
-    }
-
-    /**
-     * 前回取り込み日時から現在までの歩数を取得する
-     */
-    private void GetSteps()
-    {
-#if UNITY_ANDROID && !UNITY_EDITOR
-
-    if (isImporting)
-    {
-        return;
-    }
-
-    try
-    {
-        // 前回取り込み日時を取得する
-        DateTimeOffset importStartAt =
-            DateTimeOffset.ParseExact(
-                saveData.lastImportedAt,
-                DateTimeFormat,
-                CultureInfo.InvariantCulture
-            );
-
-        // 今回の取得終了日時を確定する
-        importEndAt =
-            DateTimeOffset.UtcNow.ToOffset(JapanOffset);
-
-        if (importStartAt >= importEndAt)
-        {
-            Debug.LogWarning("[HC] 歩数取得対象期間なし");
-            return;
-        }
-
-        Debug.Log(
-            $"[HC] 取得期間: {importStartAt} ～ {importEndAt}"
-        );
-
-        using AndroidJavaClass bridge =
-            new AndroidJavaClass(
-                "com.walkinggame.bridge.HealthConnectBridge"
-            );
-
-        using AndroidJavaClass unityPlayer =
-            new AndroidJavaClass(
-                "com.unity3d.player.UnityPlayer"
-            );
-
-        using AndroidJavaObject activity =
-            unityPlayer.GetStatic<AndroidJavaObject>(
-                "currentActivity"
-            );
-
-        var callback = new HealthConnectCallback(
-            OnStepsReceived,
-            OnStepsError
-        );
-
-        isImporting = true;
-
-        // Android側へ期間指定で歩数取得を要求する
-        bridge.CallStatic(
-            "getSteps",
-            activity,
-            importStartAt.ToUnixTimeMilliseconds(),
-            importEndAt.ToUnixTimeMilliseconds(),
-            callback
-        );
-    }
-    catch (Exception e)
-    {
-        OnStepsError(e.Message);
-    }
-
-#endif
-    }
-
-    /**
-     * 権限確認・要求時のエラーを受け取る
-     */
-    public void OnPermissionError(string error)
-    {
-        Debug.LogError($"[HC] Permission error: {error}");
-    }
-
-    /**
-     * 取得した歩数を累積歩数に加算する
-     */
-    public void OnStepsReceived(string result)
-    {
-        if (!isImporting)
-        {
-            return;
-        }
-
         try
         {
-            Debug.Log($"[HC] Steps received: {result}");
+            using AndroidJavaClass bridge =
+                new AndroidJavaClass(
+                    "com.walkinggame.bridge.HealthConnectBridge");
 
-            if (!long.TryParse(result, out long steps) ||
-                steps < 0)
-            {
-                Debug.LogError($"[HC] Invalid steps: {result}");
-                return;
-            }
+            using AndroidJavaClass unityPlayer =
+                new AndroidJavaClass(
+                    "com.unity3d.player.UnityPlayer");
 
-            // 新しいセーブデータを作成する
-            SaveData newSaveData = new SaveData
-            {
-                totalSteps = checked(saveData.totalSteps + steps),
-                lastImportedAt = importEndAt.ToString(
-                    DateTimeFormat,
-                    CultureInfo.InvariantCulture
-                )
-            };
+            using AndroidJavaObject activity =
+                unityPlayer.GetStatic<AndroidJavaObject>(
+                    "currentActivity");
 
-            // セーブする
-            SaveDataManager.Save(newSaveData);
+            activeCallback = new HealthConnectCallback(
+                OnStepPermissionChecked,
+                OnPermissionError);
 
-            // 保存成功後に保持データを更新する
-            saveData = newSaveData;
-
-            // ゲーム画面を更新する
-            walkingGameController.SetSteps(saveData.totalSteps);
-
-            Debug.Log($"[HC] 累積歩数: {saveData.totalSteps}");
+            bridge.CallStatic(
+                "requestStepPermission",
+                activity,
+                activeCallback);
         }
         catch (Exception e)
         {
-            Debug.LogError($"[HC] 歩数取り込み失敗: {e.Message}");
+            OnPermissionError(e.Message);
+        }
+#endif
+    }
+
+    /// <summary>
+    /// 歩数同期を開始する
+    /// </summary>
+    private void GetSteps()
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        if (isImporting)
+            return;
+
+        try
+        {
+            isImporting = true;
+
+            // 保存済みデータを複製する
+            workingSaveData = JsonUtility.FromJson<SaveData>(
+                JsonUtility.ToJson(saveData));
+
+            // 同期対象期間を確定する
+            importEndAt = DateTimeOffset.UtcNow
+                .ToOffset(JapanOffset);
+
+            importingDate = importEndAt.Date.AddDays(
+                -(DailyStepSynchronizer.RetentionDays - 1));
+
+            Debug.Log(
+                $"[HC] 同期開始: {importingDate:yyyy-MM-dd}" +
+                $" ～ {importEndAt:yyyy-MM-dd HH:mm:ss}");
+
+            GetDailySteps();
+        }
+        catch (Exception e)
+        {
+            OnStepsError(e.Message);
+        }
+#endif
+    }
+
+    /// <summary>
+    /// 対象日1日分の歩数を取得する
+    /// </summary>
+    private void GetDailySteps()
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        try
+        {
+            // 全日分の取得が完了した場合
+            if (importingDate > importEndAt.Date)
+            {
+                CompleteImport();
+                return;
+            }
+
+            var startAt = new DateTimeOffset(
+                importingDate, JapanOffset);
+
+            var endAt = startAt.AddDays(1);
+
+            // 今日の取得終了日時は同期開始時点まで
+            if (endAt > importEndAt)
+                endAt = importEndAt;
+
+            // 日付変更直後など、取得期間がない場合
+            if (startAt >= endAt)
+            {
+                CompleteImport();
+                return;
+            }
+
+            Debug.Log(
+                $"[HC] 日別取得: {startAt:yyyy-MM-dd HH:mm:ss}" +
+                $" ～ {endAt:yyyy-MM-dd HH:mm:ss}");
+
+            using AndroidJavaClass bridge =
+                new AndroidJavaClass(
+                    "com.walkinggame.bridge.HealthConnectBridge");
+
+            using AndroidJavaClass unityPlayer =
+                new AndroidJavaClass(
+                    "com.unity3d.player.UnityPlayer");
+
+            using AndroidJavaObject activity =
+                unityPlayer.GetStatic<AndroidJavaObject>(
+                    "currentActivity");
+
+            activeCallback = new HealthConnectCallback(
+                OnStepsReceived,
+                OnStepsError);
+
+            bridge.CallStatic(
+                "getSteps",
+                activity,
+                startAt.ToUnixTimeMilliseconds(),
+                endAt.ToUnixTimeMilliseconds(),
+                activeCallback);
+        }
+        catch (Exception e)
+        {
+            OnStepsError(e.Message);
+        }
+#endif
+    }
+
+    /// <summary>
+    /// 日別歩数の取得結果を受け取る
+    /// </summary>
+    public void OnStepsReceived(string result)
+    {
+        if (!isImporting)
+            return;
+
+        activeCallback = null;
+
+        try
+        {
+            if (!long.TryParse(result, out long steps) ||
+                steps < 0)
+            {
+                throw new InvalidOperationException(
+                    $"取得歩数が不正です: {result}");
+            }
+
+            // 日別歩数を作業用データに反映
+            long additionalSteps =
+                DailyStepSynchronizer.Import(
+                    workingSaveData,
+                    importingDate,
+                    steps);
+
+            Debug.Log(
+                $"[HC] {importingDate:yyyy-MM-dd}" +
+                $" / 取得: {steps}" +
+                $" / 加算: {additionalSteps}");
+
+            // 次の日付へ進む
+            importingDate = importingDate.AddDays(1);
+
+            GetDailySteps();
+        }
+        catch (Exception e)
+        {
+            OnStepsError(e.Message);
+        }
+    }
+
+    /// <summary>
+    /// 歩数同期を完了する
+    /// </summary>
+    private void CompleteImport()
+    {
+        try
+        {
+            // 保持期間を過ぎた日別データを削除
+            DailyStepSynchronizer.RemoveOldData(
+                workingSaveData,
+                importEndAt.Date);
+
+            long additionalSteps =
+                workingSaveData.totalSteps - saveData.totalSteps;
+
+            // 全日分の同期結果をまとめて保存
+            SaveDataManager.Save(workingSaveData);
+
+            // 保存成功後に確定データを更新
+            saveData = workingSaveData;
+
+            Debug.Log($"[HC] 同期完了");
+            Debug.Log($"[HC] 今回の加算歩数: {additionalSteps}");
+            Debug.Log($"[HC] 累積歩数: {saveData.totalSteps}");
+
+            walkingGameController.SetSteps(saveData.totalSteps);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[HC] 同期完了処理失敗: {e.Message}");
         }
         finally
         {
+            workingSaveData = null;
+            activeCallback = null;
             isImporting = false;
         }
     }
 
-    /**
-     * Kotlinで歩数取得に失敗した場合のエラーを受け取る
-     */
+    /// <summary>
+    /// 権限確認・要求時のエラー
+    /// </summary>
+    public void OnPermissionError(string error)
+    {
+        activeCallback = null;
+
+        Debug.LogError($"[HC] Permission error: {error}");
+    }
+
+    /// <summary>
+    /// 歩数取得時のエラー
+    /// </summary>
     public void OnStepsError(string error)
     {
+        // 作業用データを破棄する
+        workingSaveData = null;
+        activeCallback = null;
         isImporting = false;
 
         Debug.LogError($"[HC] Steps error: {error}");
-    }
-
-    /**
-     * セーブデータを読み込む
-     * 初回起動の場合は当日の午前0時を設定する
-     */
-    private void InitializeSaveData()
-    {
-        if (SaveDataManager.Exists())
-        {
-            saveData = SaveDataManager.Load();
-        }
-        else
-        {
-            DateTimeOffset now =
-                DateTimeOffset.UtcNow.ToOffset(JapanOffset);
-
-            DateTimeOffset startAt =
-                new DateTimeOffset(now.Date, JapanOffset);
-
-            saveData = new SaveData
-            {
-                totalSteps = 0,
-                lastImportedAt = startAt.ToString(
-                    DateTimeFormat,
-                    CultureInfo.InvariantCulture
-                )
-            };
-        }
-
-        Debug.Log($"[Save] 累積歩数: {saveData.totalSteps}");
-        Debug.Log($"[Save] 前回取り込み日時: {saveData.lastImportedAt}");
-
-        // 保存済みの旅の進捗を画面に反映する
-        walkingGameController.SetSteps(saveData.totalSteps);
     }
 }

@@ -1,44 +1,51 @@
 using System;
-using System.Globalization;
 using UnityEngine;
 
 public class SaveDataTest : MonoBehaviour
 {
-    // 検証用のセーブファイル名
     private const string FileName = "save_test";
 
     void Start()
     {
+        // セーブデータの読み込み
         SaveData saveData;
 
-        // セーブデータの読み込み
         if (SaveDataManager.Exists(FileName))
         {
             saveData = SaveDataManager.Load(FileName);
-
-            Debug.Log($"[SaveTest] 読み込み歩数: {saveData.totalSteps}");
         }
         else
         {
             saveData = new SaveData();
-
-            Debug.Log("[SaveTest] 初回起動");
         }
 
-        // テスト用に5,000歩加算する
-        saveData.totalSteps += 5000;
-
-        // 前回取り込み日時を更新する
-        saveData.lastImportedAt = DateTimeOffset.UtcNow
+        // 日本時間の今日の日付
+        DateTime today = DateTimeOffset.UtcNow
             .ToOffset(TimeSpan.FromHours(9))
-            .ToString(
-                "yyyy-MM-ddTHH:mm:ss.fffzzz",
-                CultureInfo.InvariantCulture
-            );
+            .Date;
 
-        // セーブデータを保存する
+        // 今日の取り込み済み歩数を取得
+        var dailyStep = saveData.dailySteps.Find(
+            x => x.date == today.ToString(
+                "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture));
+
+        long importedSteps = dailyStep?.importedSteps ?? 0;
+
+        // 前回より5000歩増えたものとして取り込む
+        long additionalSteps = DailyStepSynchronizer.Import(
+            saveData,
+            today,
+            importedSteps + 5000);
+
+        // 古い日別データの削除
+        DailyStepSynchronizer.RemoveOldData(saveData, today);
+
+        // セーブデータの保存
         SaveDataManager.Save(saveData, FileName);
 
-        Debug.Log($"[SaveTest] 保存歩数: {saveData.totalSteps}");
+        Debug.Log($"[Test] 加算歩数: {additionalSteps}");
+        Debug.Log($"[Test] 累積歩数: {saveData.totalSteps}");
+        Debug.Log($"[Test] 日別データ件数: {saveData.dailySteps.Count}");
     }
 }

@@ -1,11 +1,22 @@
 using System;
+using System.Collections.Generic;
 
 [Serializable]
 public class SaveData
 {
-    // 冒険開始からの累積歩数
+    // ゲーム開始からの累積歩数
     public long totalSteps = 0;
 
-    // 前回取り込み日時
-    public string lastImportedAt = "";
+    // 日別の取り込み済み歩数
+    public List<DailyStepData> dailySteps = new List<DailyStepData>();
+}
+
+[Serializable]
+public class DailyStepData
+{
+    // 対象日（yyyy-MM-dd）
+    public string date = "";
+
+    // 取り込み済みの最大歩数
+    public long importedSteps = 0;
 }
