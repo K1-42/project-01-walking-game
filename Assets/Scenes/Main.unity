@@ -166,7 +166,7 @@ GameObject:
   - component: {fileID: 63695149}
   - component: {fileID: 63695148}
   m_Layer: 0
-  m_Name: AndroidBridgeTest
+  m_Name: HealthConnectController
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
