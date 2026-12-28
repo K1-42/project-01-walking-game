@@ -67,8 +67,8 @@ public static class SaveDataManager
             // 書き込んだデータを読み込んで確認する
             SaveData writtenData = ReadFile(tempPath);
 
-            if (writtenData.totalSteps != saveData.totalSteps ||
-                writtenData.lastImportedAt != saveData.lastImportedAt)
+            if (JsonUtility.ToJson(writtenData) !=
+                JsonUtility.ToJson(saveData))
             {
                 throw new IOException("書き込み内容が一致しません");
             }
@@ -200,29 +200,40 @@ public static class SaveDataManager
     private static void Validate(SaveData saveData)
     {
         if (saveData == null)
-        {
-            throw new InvalidDataException(
-                "セーブデータがありません"
-            );
-        }
+            throw new InvalidDataException("セーブデータがありません");
 
         if (saveData.totalSteps < 0)
-        {
-            throw new InvalidDataException(
-                "累積歩数が不正です"
-            );
-        }
+            throw new InvalidDataException("累積歩数が不正です");
 
-        if (!DateTimeOffset.TryParseExact(
-            saveData.lastImportedAt,
-            "yyyy-MM-ddTHH:mm:ss.fffzzz",
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.None,
-            out _))
+        if (saveData.dailySteps == null)
+            throw new InvalidDataException("日別歩数データがありません");
+
+        var dates = new System.Collections.Generic.HashSet<string>();
+
+        foreach (var dailyStep in saveData.dailySteps)
         {
-            throw new InvalidDataException(
-                "前回取り込み日時が不正です"
-            );
+            if (dailyStep == null)
+                throw new InvalidDataException("日別歩数データが不正です");
+
+            // 日付形式の確認
+            if (!DateTime.TryParseExact(
+                    dailyStep.date,
+                    "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out _))
+            {
+                throw new InvalidDataException("日付が不正です");
+            }
+
+            // 歩数の確認
+            if (dailyStep.importedSteps < 0)
+                throw new InvalidDataException("日別歩数が不正です");
+
+            // 日付の重複確認
+            if (!dates.Add(dailyStep.date))
+                throw new InvalidDataException("日付が重複しています");
         }
     }
+
 }
