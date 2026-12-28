@@ -22,7 +22,7 @@ public class WalkingGameController : MonoBehaviour
     private TMP_Text stepText;
 
     [SerializeField]
-    private int steps = 5000;
+    private long steps = 0;
 
     [SerializeField]
     private float roadDistanceKm = 10.0f;
@@ -44,9 +44,9 @@ public class WalkingGameController : MonoBehaviour
     /**
      * 外部から歩数を設定する
      */
-    public void SetSteps(int steps)
+    public void SetSteps(long steps)
     {
-        this.steps = Mathf.Max(steps, 0);
+        this.steps = System.Math.Max(steps, 0L);
 
         RefreshDisplay();
     }
